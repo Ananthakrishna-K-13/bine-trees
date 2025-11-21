@@ -10,7 +10,7 @@
 
 int g_apply_penalty = 0;
 int g_penalty_us = 5000;  // Default 5ms
-int g_group_size = 1;     // Default group size
+int g_group_size = 4;     // Default group size
 
 // Function Prototypes
 int alltoall_standard(const void *sbuf, size_t scount, MPI_Datatype sdtype, 
