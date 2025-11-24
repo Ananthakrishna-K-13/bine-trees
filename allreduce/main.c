@@ -10,7 +10,7 @@ int g_group_size = 2;
 
 #define WARMUP 10
 #define ITER   30
-#define DATA_COUNT 1024*32
+#define DATA_COUNT 1024*1024
 
 int allreduce_standard(const void *sbuf, void *rbuf, size_t count, MPI_Datatype dtype, MPI_Op op, MPI_Comm comm);
 int allreduce_rabenseifner(const void *sbuf, void *rbuf, size_t count, MPI_Datatype dtype, MPI_Op op, MPI_Comm comm);
