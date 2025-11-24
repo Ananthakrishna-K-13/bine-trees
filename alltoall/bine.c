@@ -1,7 +1,6 @@
 #include "utils.h"
 
-int alltoall_bine(const void *sendbuf, size_t s_count, MPI_Datatype s_dtype,
-                   void *recvbuf, size_t r_count, MPI_Datatype r_dtype, MPI_Comm comm)
+int alltoall_bine(const void *sendbuf, size_t s_count, MPI_Datatype s_dtype, void *recvbuf, size_t r_count, MPI_Datatype r_dtype, MPI_Comm comm)
 {
   int rank, size, dtsize, err = MPI_SUCCESS;
   int inverse_mask, mask = 0x1, block_first_mask;
@@ -14,8 +13,8 @@ int alltoall_bine(const void *sendbuf, size_t s_count, MPI_Datatype s_dtype,
   MPI_Comm_size(comm, &size);
   MPI_Type_size(s_dtype, &dtsize);
 
-  // Ensure power of 2 for this implementation
-  if ((size & (size - 1)) != 0) {
+  // Ensure power of 2
+  if ((size & (size - 1)) != 0){
       if(rank==0) printf("Error: Bine implementation requires Power of 2 nodes.\n");
       return MPI_ERR_SIZE;
   }
@@ -45,11 +44,8 @@ int alltoall_bine(const void *sendbuf, size_t s_count, MPI_Datatype s_dtype,
     int partner;
     int ntbn = negabinary_to_binary((mask << 1) -1);
     
-    if(rank % 2 == 0){
-      partner = mod(rank + ntbn, size); 
-    } else {
-      partner = mod(rank - ntbn, size); 
-    }
+    if(rank % 2 == 0) partner = mod(rank + ntbn, size); 
+    else  partner = mod(rank - ntbn, size); 
     
     min_block_s = remap_rank(size, partner) & block_first_mask;
     max_block_s = min_block_s + inverse_mask - 1;
@@ -67,7 +63,8 @@ int alltoall_bine(const void *sendbuf, size_t s_count, MPI_Datatype s_dtype,
         memcpy((char*) recvbuf + offset_send, tmpbuf + offset, sbuf_size);
         offset_send += sbuf_size;
         block_send_cnt++;
-      }else{
+      }
+      else{
         if(offset != offset_keep){
           memcpy(tmpbuf + offset_keep, tmpbuf + offset, sbuf_size);
         }
@@ -81,13 +78,14 @@ int alltoall_bine(const void *sendbuf, size_t s_count, MPI_Datatype s_dtype,
     
     num_resident_blocks /= 2;
 
-    // USE MANAGED SENDRECV TO SIMULATE PENALTY
+    // Usew MANAGED SENDRECV to simulate penalty
     // Bine logic sends contiguous chunks which is an advantage, 
     // but the partner selection minimizes global crossings.
-    err = Managed_Sendrecv((char*) recvbuf, (int)(s_count * block_send_cnt), s_dtype, partner, 0,
-                           tmpbuf + (size / 2) * sbuf_size, (int)(s_count * block_send_cnt), s_dtype, partner, 0, 
-                           comm, MPI_STATUS_IGNORE);
-    if(err != MPI_SUCCESS) { free(tmpbuf); return err; }
+    err = Managed_Sendrecv((char*) recvbuf, (int)(s_count * block_send_cnt), s_dtype, partner, 0, tmpbuf + (size / 2) * sbuf_size, (int)(s_count * block_send_cnt), s_dtype, partner, 0, comm, MPI_STATUS_IGNORE);
+    if(err != MPI_SUCCESS){
+      free(tmpbuf);
+      return err;
+    }
 
     memcpy(resident_block, resident_block_next, sizeof(uint) * num_resident_blocks);
 
@@ -96,20 +94,14 @@ int alltoall_bine(const void *sendbuf, size_t s_count, MPI_Datatype s_dtype,
     block_first_mask >>= 1;
   }
 
-  // Final Permutation
   for(size_t i = 0; i < size; i++){
     int rotated_i = 0;
-    if((rank % 2) == 0){
-      rotated_i = mod(i - rank, size);
-    } else {
-      rotated_i = mod(rank - i, size);
-    }
-    int repr = 0;
-    if(in_range(rotated_i, log_2(size))){
-      repr = binary_to_negabinary(rotated_i);
-    }else{
-      repr = binary_to_negabinary(rotated_i - size);
-    }
+    if((rank % 2) == 0) rotated_i = mod(i - rank, size);
+    else rotated_i = mod(rank - i, size);
+
+
+    int repr = binary_to_negabinary(rotated_i);
+
     int index = remap_distance_doubling(repr);
 
     size_t offset_src = index * sbuf_size;

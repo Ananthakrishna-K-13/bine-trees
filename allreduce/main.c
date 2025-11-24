@@ -4,17 +4,14 @@
 #include <string.h>
 #include "utils.h"
 
-// --- DEFINE GLOBALS ---
 int g_apply_penalty = 0;
 int g_penalty_us = 1000; 
 int g_group_size = 2;    
 
-// Tuning
 #define WARMUP 10
 #define ITER   30
-#define DATA_COUNT 1024*1024*4
+#define DATA_COUNT 1024*32
 
-// Algo Prototypes
 int allreduce_standard(const void *sbuf, void *rbuf, size_t count, MPI_Datatype dtype, MPI_Op op, MPI_Comm comm);
 int allreduce_rabenseifner(const void *sbuf, void *rbuf, size_t count, MPI_Datatype dtype, MPI_Op op, MPI_Comm comm);
 int allreduce_bine(const void *sbuf, void *rbuf, size_t count, MPI_Datatype dtype, MPI_Op op, MPI_Comm comm);
@@ -25,15 +22,13 @@ void run_benchmark(int rank, int size, size_t count, int penalty) {
     int *sbuf = malloc(count * sizeof(int));
     int *rbuf = malloc(count * sizeof(int));
     
-    // Init
     for(size_t i=0; i<count; i++) sbuf[i] = rank + i;
 
     double start, end, total;
     int err = MPI_SUCCESS;
 
-    // -------------------------------------------------
-    // 1. Standard MPI (Hardware Baseline)
-    // -------------------------------------------------
+    // Standard MPI 
+
     if (!penalty) {
         for(int i=0; i<WARMUP; i++) allreduce_standard(sbuf, rbuf, count, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
         
@@ -48,9 +43,7 @@ void run_benchmark(int rank, int size, size_t count, int penalty) {
         if(rank==0) printf("Standard MPI    | Penalty: OFF | Avg: %f\n", total/ITER);
     }
 
-    // -------------------------------------------------
-    // 2. Rabenseifner (Recursive Doubling / Bandwidth)
-    // -------------------------------------------------
+    // Rabenseifner
     for(int i=0; i<WARMUP; i++) allreduce_rabenseifner(sbuf, rbuf, count, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
     
     total = 0;
@@ -63,9 +56,7 @@ void run_benchmark(int rank, int size, size_t count, int penalty) {
     }
     if(rank==0) printf("Rabenseifner    | Penalty: %s | Avg: %f\n", penalty?"ON ":"OFF", total/ITER);
 
-    // -------------------------------------------------
-    // 3. Bine (Bandwidth + Remap Locality)
-    // -------------------------------------------------
+    // Bine
     for(int i=0; i<WARMUP; i++) allreduce_bine(sbuf, rbuf, count, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
 
     total = 0;
@@ -78,10 +69,8 @@ void run_benchmark(int rank, int size, size_t count, int penalty) {
         if(err != MPI_SUCCESS) break;
     }
     if(rank==0) {
-        if(err == MPI_SUCCESS) 
-            printf("Bine (Remap)    | Penalty: %s | Avg: %f\n", penalty?"ON ":"OFF", total/ITER);
-        else
-            printf("Bine (Remap)    | FAILED (Ensure Power of 2 nodes)\n");
+        if(err == MPI_SUCCESS)  printf("Bine (Remap)    | Penalty: %s | Avg: %f\n", penalty?"ON ":"OFF", total/ITER);
+        else printf("Bine (Remap)    | FAILED (Ensure Power of 2 nodes)\n");
     }
 
     free(sbuf);

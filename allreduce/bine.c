@@ -1,7 +1,6 @@
 #include "utils.h"
 
-int allreduce_bine(const void *send_buf, void *recv_buf, size_t count,
-                   MPI_Datatype dtype, MPI_Op op, MPI_Comm comm){
+int allreduce_bine(const void *send_buf, void *recv_buf, size_t count, MPI_Datatype dtype, MPI_Op op, MPI_Comm comm){
     int size, rank, dest, steps, step, err = MPI_SUCCESS;
     int *r_count = NULL, *s_count = NULL, *r_index = NULL, *s_index = NULL;
     size_t w_size;
@@ -14,7 +13,6 @@ int allreduce_bine(const void *send_buf, void *recv_buf, size_t count,
     MPI_Comm_size(comm, &size);
     MPI_Comm_rank(comm, &rank);
 
-    // Power of 2 check
     steps = log_2(size);
     if( !is_power_of_two(size) ) return MPI_ERR_ARG;
 
@@ -36,23 +34,20 @@ int allreduce_bine(const void *send_buf, void *recv_buf, size_t count,
     w_size = count;
     s_index[0] = r_index[0] = 0;
     
-    // 1. Map Physical Rank to Virtual (Negabinary) Rank
     vrank = remap_rank((uint32_t) size, (uint32_t) rank);
 
-    // --- Reduce-Scatter phase ---
+    // Reduce-Scatter phase
     for(step = 0; step < steps; step++) {
-        // 2. Calculate Virtual Destination (Standard Butterfly on Virtual Ranks)
         vdest = vrank ^ (1 << step);
 
-        // 3. Map Virtual Destination back to Physical Rank for communication
         dest = (int)unmap_rank((uint32_t)size, vdest);
 
-        // 4. Partition Data (Upper/Lower) based on Virtual Ranks
-        if(vrank < vdest) {
+        if(vrank < vdest){
             r_count[step] = w_size / 2;
             s_count[step] = w_size - r_count[step];
             s_index[step] = r_index[step] + r_count[step];
-        } else {
+        } 
+        else{
             s_count[step] = w_size / 2;
             r_count[step] = w_size - s_count[step];
             r_index[step] = s_index[step] + s_count[step];
@@ -60,9 +55,7 @@ int allreduce_bine(const void *send_buf, void *recv_buf, size_t count,
 
         tmp_send = (char *)recv_buf + s_index[step] * extent;
         
-        err = Managed_Sendrecv(tmp_send, s_count[step], dtype, dest, 0,
-                               tmp_buf, r_count[step], dtype, dest, 0,
-                               comm, MPI_STATUS_IGNORE);
+        err = Managed_Sendrecv(tmp_send, s_count[step], dtype, dest, 0,tmp_buf, r_count[step], dtype, dest, 0, comm, MPI_STATUS_IGNORE);
         if(MPI_SUCCESS != err) goto cleanup_and_return;
 
         tmp_recv = (char *) recv_buf + r_index[step] * extent;
@@ -77,16 +70,13 @@ int allreduce_bine(const void *send_buf, void *recv_buf, size_t count,
 
     // --- Allgather phase ---
     for(step = steps - 1; step >= 0; step--) {
-        // Same logic: Virtual XOR -> Physical Dest
         vdest = vrank ^ (1 << step);
         dest = (int)unmap_rank((uint32_t)size, vdest);
 
         tmp_send = (char *)recv_buf + r_index[step] * extent;
         tmp_recv = (char *)recv_buf + s_index[step] * extent;
         
-        err = Managed_Sendrecv(tmp_send, r_count[step], dtype, dest, 0,
-                               tmp_recv, s_count[step], dtype, dest, 0,
-                               comm, MPI_STATUS_IGNORE);
+        err = Managed_Sendrecv(tmp_send, r_count[step], dtype, dest, 0, tmp_recv, s_count[step], dtype, dest, 0, comm, MPI_STATUS_IGNORE);
         if(MPI_SUCCESS != err) goto cleanup_and_return;
     }
 

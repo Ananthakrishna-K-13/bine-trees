@@ -1,7 +1,6 @@
 #include "utils.h"
 
-int allreduce_rabenseifner(const void *sbuf, void *rbuf, size_t count,
-                           MPI_Datatype dtype, MPI_Op op, MPI_Comm comm)
+int allreduce_rabenseifner(const void *sbuf, void *rbuf, size_t count, MPI_Datatype dtype, MPI_Op op, MPI_Comm comm)
 {
     int *rindex = NULL, *rcount = NULL, *sindex = NULL, *scount = NULL;
     int size, rank;
@@ -30,46 +29,36 @@ int allreduce_rabenseifner(const void *sbuf, void *rbuf, size_t count,
     int vrank, step, wsize;
     int nprocs_rem = size - adjsize;
 
-    // Step 1: Reduce to Power of Two
     if(rank < 2 * nprocs_rem) {
         int count_lhalf = count / 2;
         int count_rhalf = count - count_lhalf;
 
-        if(rank % 2 != 0) {
+        if(rank % 2 != 0){
             // Odd
-            err = Managed_Sendrecv(rbuf, count_lhalf, dtype, rank - 1, 0,
-                                   (char *)tmp_buf + (ptrdiff_t)count_lhalf * extent,
-                                   count_rhalf, dtype, rank - 1, 0, comm, MPI_STATUS_IGNORE);
+            err = Managed_Sendrecv(rbuf, count_lhalf, dtype, rank - 1, 0, (char *)tmp_buf + (ptrdiff_t)count_lhalf * extent, count_rhalf, dtype, rank - 1, 0, comm, MPI_STATUS_IGNORE);
             if(MPI_SUCCESS != err) goto cleanup_and_return;
 
-            MPI_Reduce_local((char *)tmp_buf + (ptrdiff_t)count_lhalf * extent,
-                             (char *)rbuf + count_lhalf * extent, count_rhalf, dtype, op);
+            MPI_Reduce_local((char *)tmp_buf + (ptrdiff_t)count_lhalf * extent, (char *)rbuf + count_lhalf * extent, count_rhalf, dtype, op);
 
-            err = Managed_Send((char *)rbuf + (ptrdiff_t)count_lhalf * extent,
-                               count_rhalf, dtype, rank - 1, 0, comm);
+            err = Managed_Send((char *)rbuf + (ptrdiff_t)count_lhalf * extent, count_rhalf, dtype, rank - 1, 0, comm);
             if(MPI_SUCCESS != err) goto cleanup_and_return;
             vrank = -1;
 
-        } else {
+        } 
+        else{
             // Even
-            err = Managed_Sendrecv((char *)rbuf + (ptrdiff_t)count_lhalf * extent,
-                                   count_rhalf, dtype, rank + 1, 0,
-                                   tmp_buf, count_lhalf, dtype, rank + 1, 0, comm,
-                                   MPI_STATUS_IGNORE);
+            err = Managed_Sendrecv((char *)rbuf + (ptrdiff_t)count_lhalf * extent, count_rhalf, dtype, rank + 1, 0, tmp_buf, count_lhalf, dtype, rank + 1, 0, comm, MPI_STATUS_IGNORE);
             if(MPI_SUCCESS != err) goto cleanup_and_return;
 
             MPI_Reduce_local(tmp_buf, rbuf, count_lhalf, dtype, op);
 
-            err = Managed_Recv((char *)rbuf + (ptrdiff_t)count_lhalf * extent,
-                               count_rhalf, dtype, rank + 1, 0, comm, MPI_STATUS_IGNORE);
+            err = Managed_Recv((char *)rbuf + (ptrdiff_t)count_lhalf * extent, count_rhalf, dtype, rank + 1, 0, comm, MPI_STATUS_IGNORE);
             if(MPI_SUCCESS != err) goto cleanup_and_return;
             vrank = rank / 2;
         }
-    } else {
-        vrank = rank - nprocs_rem;
     }
+    else vrank = rank - nprocs_rem;
 
-    // Step 2: Reduce-Scatter (Recursive Halving)
     rindex = malloc(sizeof(*rindex) * steps);
     sindex = malloc(sizeof(*sindex) * steps);
     rcount = malloc(sizeof(*rcount) * steps);
@@ -84,26 +73,21 @@ int allreduce_rabenseifner(const void *sbuf, void *rbuf, size_t count,
             int vdest = vrank ^ mask;
             int dest = (vdest < nprocs_rem) ? vdest * 2 : vdest + nprocs_rem;
 
-            if(rank < dest) {
+            if(rank < dest){
                 rcount[step] = wsize / 2;
                 scount[step] = wsize - rcount[step];
                 sindex[step] = rindex[step] + rcount[step];
-            } else {
+            } 
+            else{
                 scount[step] = wsize / 2;
                 rcount[step] = wsize - scount[step];
                 rindex[step] = sindex[step] + scount[step];
             }
 
-            err = Managed_Sendrecv((char *)rbuf + (ptrdiff_t)sindex[step] * extent,
-                                   scount[step], dtype, dest, 0,
-                                   (char *)tmp_buf + (ptrdiff_t)rindex[step] * extent,
-                                   rcount[step], dtype, dest, 0, comm,
-                                   MPI_STATUS_IGNORE);
+            err = Managed_Sendrecv((char *)rbuf + (ptrdiff_t)sindex[step] * extent, scount[step], dtype, dest, 0, (char *)tmp_buf + (ptrdiff_t)rindex[step] * extent, rcount[step], dtype, dest, 0, comm, MPI_STATUS_IGNORE);
             if(MPI_SUCCESS != err) goto cleanup_and_return;
 
-            MPI_Reduce_local((char *)tmp_buf + (ptrdiff_t)rindex[step] * extent,
-                             (char *)rbuf + (ptrdiff_t)rindex[step] * extent,
-                             rcount[step], dtype, op);
+            MPI_Reduce_local((char *)tmp_buf + (ptrdiff_t)rindex[step] * extent, (char *)rbuf + (ptrdiff_t)rindex[step] * extent, rcount[step], dtype, op);
 
             if(step + 1 < steps) {
                 rindex[step + 1] = rindex[step];
@@ -113,28 +97,22 @@ int allreduce_rabenseifner(const void *sbuf, void *rbuf, size_t count,
             }
         }
 
-        // Step 3: Allgather (Recursive Doubling)
         step = steps - 1;
         for(int mask = adjsize >> 1; mask > 0; mask >>= 1) {
             int vdest = vrank ^ mask;
             int dest = (vdest < nprocs_rem) ? vdest * 2 : vdest + nprocs_rem;
 
-            err = Managed_Sendrecv((char *)rbuf + (ptrdiff_t)rindex[step] * extent,
-                                   rcount[step], dtype, dest, 0,
-                                   (char *)rbuf + (ptrdiff_t)sindex[step] * extent,
-                                   scount[step], dtype, dest, 0, comm, MPI_STATUS_IGNORE);
+            err = Managed_Sendrecv((char *)rbuf + (ptrdiff_t)rindex[step] * extent, rcount[step], dtype, dest, 0, (char *)rbuf + (ptrdiff_t)sindex[step] * extent, scount[step], dtype, dest, 0, comm, MPI_STATUS_IGNORE);
             if(MPI_SUCCESS != err) goto cleanup_and_return;
             step--;
         }
     }
 
-    // Step 4: Restore non-power-of-two ranks
     if(rank < 2 * nprocs_rem) {
-        if(rank % 2 != 0) {
-            err = Managed_Recv(rbuf, count, dtype, rank - 1, 0, comm, MPI_STATUS_IGNORE);
-        } else {
-            err = Managed_Send(rbuf, count, dtype, rank + 1, 0, comm);
-        }
+        if(rank % 2 != 0)   err = Managed_Recv(rbuf, count, dtype, rank - 1, 0, comm, MPI_STATUS_IGNORE);
+        
+        else err = Managed_Send(rbuf, count, dtype, rank + 1, 0, comm);
+        
     }
 
     cleanup_and_return:
